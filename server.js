@@ -1,65 +1,33 @@
 const express = require("express");
-const axios = require("axios");
 const app = express();
-app.use(express.json());
 
-const KEY = process.env.GEMINI_KEY;
-const MODEL = "gemini-2.5-flash-image";
+app.get("/api/edit", async (req, res) => {
+  const { url, prompt, key } = req.query;
+  if (!process.env.MY_KEY || key !== process.env.MY_KEY)
+    return res.status(401).json({ error: "ভুল key" });
+  if (!url || !prompt)
+    return res.status(400).json({ error: "url আর prompt দিন" });
 
-app.get("/", (req, res) => res.send("Juwel Edit API is running"));
-
-app.post("/api/edit", async (req, res) => {
   try {
-    if (!KEY) {
-      return res.status(500).json({ error: "GEMINI_KEY is not set on the server" });
-    }
-
-    const { prompt, imageUrl } = req.body;
-    if (!prompt || !imageUrl) {
-      return res.status(400).json({ error: "prompt and imageUrl are required" });
-    }
-
-    const img = await axios.get(imageUrl, { responseType: "arraybuffer" });
-    const b64 = Buffer.from(img.data).toString("base64");
-    const mime = img.headers["content-type"] || "image/jpeg";
-
-    const r = await axios.post(
-      `https://generativelanguage.googleapis.com/v1beta/models/${MODEL}:generateContent?key=${KEY}`,
-      {
-        contents: [
-          {
-            parts: [
-              { text: prompt },
-              { inline_data: { mime_type: mime, data: b64 } }
-            ]
-          }
-        ]
+    const r = await fetch("https://apihub.agnes-ai.com/v1/images/generations", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${process.env.AGNES_API_KEY}`
       },
-      { timeout: 100000 }
-    );
-
-    const parts = r.data?.candidates?.[0]?.content?.parts || [];
-    const part = parts.find(p => p.inlineData || p.inline_data);
-
-    if (!part) {
-      const textPart = parts.find(p => p.text);
-      const reason =
-        textPart?.text ||
-        r.data?.promptFeedback?.blockReason ||
-        "No image returned by the model";
-      return res.status(500).json({ error: reason });
-    }
-
-    const data = (part.inlineData || part.inline_data).data;
-    res.set("Content-Type", "image/jpeg");
-    res.send(Buffer.from(data, "base64"));
+      body: JSON.stringify({
+        model: "agnes-image-2.1-flash",
+        prompt,
+        size: "1024x768",
+        extra_body: { image: [url], response_format: "url" }
+      })
+    });
+    const data = await r.json();
+    if (!r.ok) return res.status(r.status).json({ error: data });
+    res.json({ author: "MR JUWEL", image: data.data[0].url });
   } catch (e) {
-    const detail = e.response?.data?.error?.message || e.message;
-    console.error("Error:", detail);
-    res.status(500).json({ error: detail });
+    res.status(500).json({ error: e.message });
   }
 });
 
-app.listen(process.env.PORT || 3000, () => {
-  console.log("Server started");
-});
+app.listen(process.env.PORT || 3000);
