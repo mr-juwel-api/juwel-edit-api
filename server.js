@@ -1,12 +1,27 @@
 const express = require("express");
 const app = express();
 
+const FREE_KEY = "juwelfree";
+const DAILY_LIMIT = 50;
+let day = "", count = 0;
+
 app.get("/api/edit", async (req, res) => {
   const { url, prompt, key } = req.query;
-  if (!process.env.MY_KEY || key !== process.env.MY_KEY)
+  const keys = (process.env.MY_KEY || "")
+    .split(",").map(k => k.trim()).filter(Boolean);
+
+  if (!keys.includes(key))
     return res.status(401).json({ error: "ভুল key" });
   if (!url || !prompt)
     return res.status(400).json({ error: "url আর prompt দিন" });
+
+  if (key === FREE_KEY) {
+    const today = new Date().toISOString().slice(0, 10);
+    if (day !== today) { day = today; count = 0; }
+    if (count >= DAILY_LIMIT)
+      return res.status(429).json({ error: "আজকের লিমিট শেষ" });
+    count++;
+  }
 
   try {
     const r = await fetch("https://apihub.agnes-ai.com/v1/images/generations", {
